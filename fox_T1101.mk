@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-# OrangeFox product for the Tecno MegaPad 11 (T1101).
+# AERA/OrangeFox-compatible product for the Tecno MegaPad 11 (T1101).
 # recovery is packed into vendor_boot, the device keeps its stock boot.img:
 #   lunch fox_T1101-eng && mka adbd vendorbootimage
 # modules in recovery/root/lib/modules must match the on-device kernel.
@@ -12,7 +12,7 @@
 # Inherit T1101 device configuration (ramdisk, fstab, modules, HALs, crypto)
 $(call inherit-product, device/tecno/T1101/T1101.mk)
 
-# Inherit common OrangeFox configuration.
+# Inherit common AERA/OrangeFox-compatible configuration.
 # Guarded so the tree still builds inside a plain minimal-manifest-twrp sync.
 $(call inherit-product-if-exists, vendor/fox/config/common.mk)
 
@@ -25,7 +25,7 @@ PRODUCT_MANUFACTURER := tecno
 
 PRODUCT_GMS_CLIENTID_BASE := android-transsion
 
-# OrangeFox flags
+# AERA/OrangeFox-compatible flags
 FOX_MAINTAINER_PATCH_VERSION := 1
 FOX_BUILD_TYPE := Unofficially
 OF_KEEP_FORCED_ENCRYPTION := true
