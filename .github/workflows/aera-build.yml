@@ -93,11 +93,11 @@ jobs:
 
       - name: Build recovery image
         run: |
-          set -euo pipefail
+          set -eo pipefail
           cd ${GITHUB_WORKSPACE}/aera
-          source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
+          source build/envsetup.sh
           lunch twrp_${{ inputs.DEVICE_NAME }}-eng || lunch ${{ inputs.MAKEFILE_NAME }}_${{ inputs.DEVICE_NAME }}-eng
           mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all)
 
