@@ -110,7 +110,7 @@ jobs:
       - name: Quick check (device tree modules)
         if: ${{ inputs.PREBUILD_MODULES != '' }}
         run: |
-          set -euo pipefail
+          set -eo pipefail
           cd ${GITHUB_WORKSPACE}/aera
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
@@ -122,7 +122,7 @@ jobs:
       - name: Build recovery image
         timeout-minutes: 330
         run: |
-          set -euo pipefail
+          set -eo pipefail
           cd ${GITHUB_WORKSPACE}/aera
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
