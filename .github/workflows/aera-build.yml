@@ -61,15 +61,21 @@ jobs:
       - name: Cleanup runner
         uses: rokibhasansagar/slimhub_actions@main
 
-      - name: Add swap
+      - name: Disable OOM daemon and add swap
         run: |
+          # Ubuntu 22.04 runners use systemd-oomd, which sends SIGTERM to
+          # soong_build during its high-memory Android.bp analysis phase.
+          sudo systemctl stop systemd-oomd.service || true
+          sudo systemctl mask systemd-oomd.service || true
           sudo swapoff -a || true
           sudo rm -f /swapfile
           sudo fallocate -l 12G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
+          sudo sysctl -w vm.overcommit_memory=1 || true
           free -h
+          df -h /
 
       - name: Install build dependencies
         run: |
