@@ -119,10 +119,12 @@ jobs:
             || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng \
             || lunch ${{ inputs.MAKEFILE_NAME }}-bp2a-eng \
             || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-          # Hosted runners are memory-limited; cap Soong parallelism to avoid
-          # the soong_build linker being terminated during bootstrap.
+          # Keep 2 cores free for the GitHub runner heartbeat process and run
+          # the build at low priority; otherwise the runner is marked offline
+          # while soong_build analyzes Android.bp files.
           export SOONG_JOBS=2
-          mka adbd ${{ inputs.BUILD_TARGET }} -j4 || {
+          export GOMAXPROCS=2
+          taskset -c 0,1 nice -n 10 mka adbd ${{ inputs.BUILD_TARGET }} -j2 || {
             echo "=== BUILD FAILED: resource usage ==="
             free -h || true
             df -h || true
