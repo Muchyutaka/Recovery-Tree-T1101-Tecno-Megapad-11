@@ -69,7 +69,7 @@ jobs:
           sudo systemctl mask systemd-oomd.service || true
           sudo swapoff -a || true
           sudo rm -f /swapfile
-          sudo fallocate -l 12G /swapfile
+          sudo fallocate -l 32G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
@@ -125,6 +125,20 @@ jobs:
           # while soong_build analyzes Android.bp files.
           export SOONG_JOBS=2
           export GOMAXPROCS=2
+          export GOGC=25
+          export GOMEMLIMIT=10GiB
+          # Log memory pressure every minute while soong_build runs; the
+          # analysis phase is the part that previously got SIGTERM/canceled.
+          (
+            while true; do
+              echo "=== MEM $(date -u +%H:%M:%S) ==="
+              free -h || true
+              ps -eo pid,rss,comm,args --sort=-rss | head -12 || true
+              sleep 60
+            done
+          ) &
+          MEM_PID=$!
+          trap 'kill "${MEM_PID}" 2>/dev/null || true' EXIT
           mka adbd ${{ inputs.BUILD_TARGET }} -j2 || {
             echo "=== BUILD FAILED: resource usage ==="
             free -h || true
