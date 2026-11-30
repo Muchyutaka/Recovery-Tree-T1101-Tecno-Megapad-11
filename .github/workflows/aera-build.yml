@@ -30,6 +30,10 @@ on:
         description: 'Lunch makefile/product name (aera_T1101 or twrp_T1101)'
         required: true
         default: 'aera_T1101'
+      PREBUILD_MODULES:
+        description: 'Modules to build first as a quick check (space separated, empty to skip)'
+        required: false
+        default: 'android.hardware.boot@1.0-impl-1.2-mtkimpl'
       BUILD_TARGET:
         description: 'Build target (vendorboot for T1101 vendor_boot recovery)'
         required: true
@@ -48,6 +52,10 @@ jobs:
       contents: write
     env:
       DEBIAN_FRONTEND: noninteractive
+      USE_CCACHE: 1
+      CCACHE_EXEC: /usr/bin/ccache
+      CCACHE_DIR: /home/runner/.ccache
+      CCACHE_COMPRESS: 1
 
     steps:
       - name: Display inputs
@@ -60,22 +68,6 @@ jobs:
 
       - name: Cleanup runner
         uses: rokibhasansagar/slimhub_actions@main
-
-      - name: Disable OOM daemon and add swap
-        run: |
-          # Ubuntu 22.04 runners use systemd-oomd, which sends SIGTERM to
-          # soong_build during its high-memory Android.bp analysis phase.
-          sudo systemctl stop systemd-oomd.service || true
-          sudo systemctl mask systemd-oomd.service || true
-          sudo swapoff -a || true
-          sudo rm -f /swapfile
-          sudo fallocate -l 32G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          sudo sysctl -w vm.overcommit_memory=1 || true
-          free -h
-          df -h /
 
       - name: Install build dependencies
         run: |
@@ -93,12 +85,20 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config --global color.ui false
 
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-aera-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-aera-${{ inputs.DEVICE_NAME }}-
+
       - name: Sync AERA manifest
         run: |
           mkdir -p ${GITHUB_WORKSPACE}/aera
           cd ${GITHUB_WORKSPACE}/aera
           repo init -u https://github.com/AERA-Recovery/android_manifest.git -b ${{ inputs.MANIFEST_BRANCH }} --depth=1
-          repo sync -c --force-sync --no-clone-bundle --no-tags -j4
+          repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune -j8
 
       - name: Clone device tree
         run: |
@@ -107,44 +107,52 @@ jobs:
           git clone --depth=1 ${{ inputs.DEVICE_TREE }} -b ${{ inputs.DEVICE_TREE_BRANCH }} ${{ inputs.DEVICE_PATH }}
           echo "DEVICE_TREE_COMMIT=$(git -C ${{ inputs.DEVICE_PATH }} rev-parse HEAD)" >> $GITHUB_ENV
 
-      - name: Build recovery image
-        shell: "taskset -c 0,1 nice -n 10 /usr/bin/bash --noprofile --norc -e -o pipefail {0}"
+      - name: Quick check (device tree modules)
+        if: ${{ inputs.PREBUILD_MODULES != '' }}
         run: |
-          set -eo pipefail
+          set -euo pipefail
           cd ${GITHUB_WORKSPACE}/aera
+          source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
+          ccache -M 8G
+          lunch ${{ inputs.MAKEFILE_NAME }}-eng || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+          mka ${{ inputs.PREBUILD_MODULES }} -j$(nproc --all) 2>&1 | tee ${GITHUB_WORKSPACE}/prebuild.log
+
+      - name: Build recovery image
+        timeout-minutes: 330
+        run: |
+          set -euo pipefail
+          cd ${GITHUB_WORKSPACE}/aera
           source build/envsetup.sh
-          # AERA A16 manifest uses product-release-variant lunch combos.
-          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng \
-            || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng \
-            || lunch ${{ inputs.MAKEFILE_NAME }}-bp2a-eng \
-            || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-          # Keep 2 cores free for the GitHub runner heartbeat process and run
-          # the build at low priority; otherwise the runner is marked offline
-          # while soong_build analyzes Android.bp files.
-          export SOONG_JOBS=2
-          export GOMAXPROCS=2
-          export GOGC=25
-          export GOMEMLIMIT=10GiB
-          # Log memory pressure every minute while soong_build runs; the
-          # analysis phase is the part that previously got SIGTERM/canceled.
-          (
-            while true; do
-              echo "=== MEM $(date -u +%H:%M:%S) ==="
-              free -h || true
-              ps -eo pid,rss,comm,args --sort=-rss | head -12 || true
-              sleep 60
-            done
-          ) &
-          MEM_PID=$!
-          trap 'kill "${MEM_PID}" 2>/dev/null || true' EXIT
-          mka adbd ${{ inputs.BUILD_TARGET }} -j2 || {
-            echo "=== BUILD FAILED: resource usage ==="
-            free -h || true
-            df -h || true
-            exit 1
-          }
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+          ccache -M 8G
+          lunch ${{ inputs.MAKEFILE_NAME }}-eng || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+          mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all) 2>&1 | tee ${GITHUB_WORKSPACE}/build.log
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-aera-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
+
+      - name: Extract errors
+        if: failure()
+        run: |
+          grep -n -B2 -A12 -E "FAILED:|ld.lld: error|error:" ${GITHUB_WORKSPACE}/build.log ${GITHUB_WORKSPACE}/prebuild.log 2>/dev/null | head -300 > ${GITHUB_WORKSPACE}/errors.txt || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            build.log
+            prebuild.log
+            errors.txt
 
       - name: Collect artifacts
         id: collect
