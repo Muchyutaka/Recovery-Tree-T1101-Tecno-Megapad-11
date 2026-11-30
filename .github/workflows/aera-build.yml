@@ -109,8 +109,19 @@ jobs:
           export LC_ALL=C
           source build/envsetup.sh
           # AERA A16 manifest uses product-release-variant lunch combos.
-          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng             || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng             || lunch ${{ inputs.MAKEFILE_NAME }}_${{ inputs.DEVICE_NAME }}-bp2a-eng             || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-          mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all)
+          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng \
+            || lunch ${{ inputs.MAKEFILE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+          # Hosted runners are memory-limited; cap Soong parallelism to avoid
+          # the soong_build linker being terminated during bootstrap.
+          export SOONG_JOBS=2
+          mka adbd ${{ inputs.BUILD_TARGET }} -j4 || {
+            echo "=== BUILD FAILED: resource usage ==="
+            free -h || true
+            df -h || true
+            exit 1
+          }
 
       - name: Collect artifacts
         id: collect
