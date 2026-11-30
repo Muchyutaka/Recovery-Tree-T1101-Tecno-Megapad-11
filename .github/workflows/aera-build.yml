@@ -98,7 +98,8 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
           source build/envsetup.sh
-          lunch twrp_${{ inputs.DEVICE_NAME }}-eng || lunch ${{ inputs.MAKEFILE_NAME }}_${{ inputs.DEVICE_NAME }}-eng
+          # AERA A16 manifest uses product-release-variant lunch combos.
+          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng             || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng             || lunch ${{ inputs.MAKEFILE_NAME }}_${{ inputs.DEVICE_NAME }}-bp2a-eng             || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
           mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all)
 
       - name: Collect artifacts
