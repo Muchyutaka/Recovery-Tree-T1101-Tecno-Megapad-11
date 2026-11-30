@@ -9,7 +9,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
 
 # Installs gsi keys into ramdisk, to boot a developer GSI with verified boot.
+ifneq ($(wildcard $(SRC_TARGET_DIR)/product/gsi_keys.mk),)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/gsi_keys.mk)
+endif
 
 # Enable project quotas and casefolding for emulated storage without sdcardfs
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
