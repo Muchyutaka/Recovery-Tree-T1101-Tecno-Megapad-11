@@ -1,0 +1,146 @@
+name: Build AERA Recovery (T1101)
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_BRANCH:
+        description: 'AERA manifest branch'
+        required: true
+        default: 'aera-16.0'
+        type: choice
+        options:
+          - aera-16.0
+      DEVICE_TREE:
+        description: 'Device tree repo URL'
+        required: true
+        default: 'https://github.com/Muchyutaka/Recovery-Tree-T1101-Tecno-Megapad-11'
+      DEVICE_TREE_BRANCH:
+        description: 'Device tree branch'
+        required: true
+        default: 'aera-support'
+      DEVICE_PATH:
+        description: 'Device path in source tree'
+        required: true
+        default: 'device/tecno/T1101'
+      DEVICE_NAME:
+        description: 'Device codename'
+        required: true
+        default: 'T1101'
+      MAKEFILE_NAME:
+        description: 'Lunch makefile/product name (aera_T1101 or twrp_T1101)'
+        required: true
+        default: 'aera_T1101'
+      BUILD_TARGET:
+        description: 'Build target (vendorboot for T1101 vendor_boot recovery)'
+        required: true
+        default: 'vendorbootimage'
+        type: choice
+        options:
+          - vendorbootimage
+          - recoveryimage
+          - bootimage
+
+jobs:
+  build:
+    name: Build AERA by ${{ github.actor }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      DEBIAN_FRONTEND: noninteractive
+
+    steps:
+      - name: Display inputs
+        run: |
+          echo "Manifest: ${{ inputs.MANIFEST_BRANCH }}"
+          echo "Device: ${{ inputs.DEVICE_NAME }}"
+          echo "Device tree: ${{ inputs.DEVICE_TREE }}@${{ inputs.DEVICE_TREE_BRANCH }}"
+          echo "Device path: ${{ inputs.DEVICE_PATH }}"
+          echo "Target: ${{ inputs.BUILD_TARGET }}"
+
+      - name: Cleanup runner
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+            gcc-multilib g++-multilib libc6-dev-i386 libncurses5-dev \
+            x11proto-core-dev libx11-dev lib32z1-dev libgl1-mesa-dev \
+            libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 \
+            rsync ca-certificates bc ccache repo
+
+      - name: Setup git identity
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global color.ui false
+
+      - name: Sync AERA manifest
+        run: |
+          mkdir -p ${GITHUB_WORKSPACE}/aera
+          cd ${GITHUB_WORKSPACE}/aera
+          repo init -u https://github.com/AERA-Recovery/android_manifest.git -b ${{ inputs.MANIFEST_BRANCH }} --depth=1
+          repo sync -c --force-sync --no-clone-bundle --no-tags -j4
+
+      - name: Clone device tree
+        run: |
+          cd ${GITHUB_WORKSPACE}/aera
+          rm -rf ${{ inputs.DEVICE_PATH }}
+          git clone --depth=1 ${{ inputs.DEVICE_TREE }} -b ${{ inputs.DEVICE_TREE_BRANCH }} ${{ inputs.DEVICE_PATH }}
+          echo "DEVICE_TREE_COMMIT=$(git -C ${{ inputs.DEVICE_PATH }} rev-parse HEAD)" >> $GITHUB_ENV
+
+      - name: Build recovery image
+        run: |
+          set -euo pipefail
+          cd ${GITHUB_WORKSPACE}/aera
+          source build/envsetup.sh
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+          lunch twrp_${{ inputs.DEVICE_NAME }}-eng || lunch ${{ inputs.MAKEFILE_NAME }}_${{ inputs.DEVICE_NAME }}-eng
+          mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all)
+
+      - name: Collect artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          OUT_DIR="${GITHUB_WORKSPACE}/aera/out/target/product/${{ inputs.DEVICE_NAME }}"
+          echo "out_dir=$OUT_DIR" >> $GITHUB_OUTPUT
+          ls -lah "$OUT_DIR" || true
+          mkdir -p ${GITHUB_WORKSPACE}/artifacts
+          for f in vendor_boot.img recovery.img boot.img; do
+            if [ -f "$OUT_DIR/$f" ]; then cp -v "$OUT_DIR/$f" ${GITHUB_WORKSPACE}/artifacts/; fi
+          done
+          find "$OUT_DIR" -maxdepth 1 -type f \( -name 'AERA-*.zip' -o -name 'OrangeFox-*.zip' -o -name 'AERA-*.img' -o -name '*.tar' \) -exec cp -v {} ${GITHUB_WORKSPACE}/artifacts/ \; || true
+          find "$OUT_DIR/obj/PACKAGING" -type f -name '*recovery*ramdisk*' -exec cp -v {} ${GITHUB_WORKSPACE}/artifacts/ \; || true
+          echo "BUILD_DATE=$(date -u +%Y%m%d-%H%M%S)" >> $GITHUB_ENV
+          ls -lah ${GITHUB_WORKSPACE}/artifacts
+          test -n "$(ls -A ${GITHUB_WORKSPACE}/artifacts)" || { echo "No artifacts found"; exit 1; }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aera-${{ inputs.DEVICE_NAME }}-${{ env.BUILD_DATE }}
+          if-no-files-found: error
+          path: artifacts/*
+
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aera-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
+          name: AERA Recovery for ${{ inputs.DEVICE_NAME }} (${{ env.BUILD_DATE }})
+          draft: false
+          prerelease: true
+          files: artifacts/*
+          body: |
+            Device: Tecno Megapad 11 (${{ inputs.DEVICE_NAME }})
+            Manifest: ${{ inputs.MANIFEST_BRANCH }}
+            Device tree: ${{ inputs.DEVICE_TREE }}@${{ inputs.DEVICE_TREE_BRANCH }}
+            Device tree commit: ${{ env.DEVICE_TREE_COMMIT }}
+            Build target: ${{ inputs.BUILD_TARGET }}
+
+            Flashing (vendor_boot recovery device):
+            - `fastboot flash vendor_boot_a vendor_boot.img`
+            - `fastboot flash vendor_boot_b vendor_boot.img` (if slot exists)
+            - Do not flash boot or recovery partitions.
