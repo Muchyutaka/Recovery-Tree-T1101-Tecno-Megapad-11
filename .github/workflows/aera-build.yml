@@ -61,6 +61,16 @@ jobs:
       - name: Cleanup runner
         uses: rokibhasansagar/slimhub_actions@main
 
+      - name: Add swap
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /swapfile
+          sudo fallocate -l 12G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -98,8 +108,20 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
           source build/envsetup.sh
-          lunch twrp_${{ inputs.DEVICE_NAME }}-eng || lunch ${{ inputs.MAKEFILE_NAME }}_${{ inputs.DEVICE_NAME }}-eng
-          mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all)
+          # AERA A16 manifest uses product-release-variant lunch combos.
+          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng \
+            || lunch ${{ inputs.MAKEFILE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+          # Hosted runners are memory-limited; cap Soong parallelism to avoid
+          # the soong_build linker being terminated during bootstrap.
+          export SOONG_JOBS=2
+          mka adbd ${{ inputs.BUILD_TARGET }} -j4 || {
+            echo "=== BUILD FAILED: resource usage ==="
+            free -h || true
+            df -h || true
+            exit 1
+          }
 
       - name: Collect artifacts
         id: collect
