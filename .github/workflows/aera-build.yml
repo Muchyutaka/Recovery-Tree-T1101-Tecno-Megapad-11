@@ -108,6 +108,7 @@ jobs:
           echo "DEVICE_TREE_COMMIT=$(git -C ${{ inputs.DEVICE_PATH }} rev-parse HEAD)" >> $GITHUB_ENV
 
       - name: Build recovery image
+        shell: "taskset -c 0,1 nice -n 10 /usr/bin/bash --noprofile --norc -e -o pipefail {0}"
         run: |
           set -eo pipefail
           cd ${GITHUB_WORKSPACE}/aera
@@ -124,7 +125,7 @@ jobs:
           # while soong_build analyzes Android.bp files.
           export SOONG_JOBS=2
           export GOMAXPROCS=2
-          taskset -c 0,1 nice -n 10 mka adbd ${{ inputs.BUILD_TARGET }} -j2 || {
+          mka adbd ${{ inputs.BUILD_TARGET }} -j2 || {
             echo "=== BUILD FAILED: resource usage ==="
             free -h || true
             df -h || true
