@@ -54,7 +54,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       USE_CCACHE: 1
       CCACHE_EXEC: /usr/bin/ccache
-      CCACHE_DIR: /home/runner/.ccache
+      CCACHE_DIR: ${{ github.workspace }}/aera/out/.ccache
       CCACHE_COMPRESS: 1
 
     steps:
@@ -101,14 +101,6 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config --global color.ui false
 
-      - name: Restore ccache
-        uses: actions/cache/restore@v4
-        with:
-          path: /home/runner/.ccache
-          key: ccache-aera-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-aera-${{ inputs.DEVICE_NAME }}-
-
       - name: Sync AERA manifest
         run: |
           mkdir -p ${GITHUB_WORKSPACE}/aera
@@ -122,6 +114,14 @@ jobs:
           rm -rf ${{ inputs.DEVICE_PATH }}
           git clone --depth=1 ${{ inputs.DEVICE_TREE }} -b ${{ inputs.DEVICE_TREE_BRANCH }} ${{ inputs.DEVICE_PATH }}
           echo "DEVICE_TREE_COMMIT=$(git -C ${{ inputs.DEVICE_PATH }} rev-parse HEAD)" >> $GITHUB_ENV
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/aera/out/.ccache
+          key: ccache-aera-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-aera-${{ inputs.DEVICE_NAME }}-
 
       - name: Quick check (device tree modules)
         if: ${{ inputs.PREBUILD_MODULES != '' }}
@@ -141,6 +141,7 @@ jobs:
           export GOMAXPROCS=2
           export GOGC=25
           export GOMEMLIMIT=10GiB
+          mkdir -p "$CCACHE_DIR"
           ccache -M 8G
           mka ${{ inputs.PREBUILD_MODULES }} -j2 2>&1 | tee ${GITHUB_WORKSPACE}/prebuild.log
 
@@ -160,6 +161,7 @@ jobs:
           export GOMAXPROCS=2
           export GOGC=25
           export GOMEMLIMIT=10GiB
+          mkdir -p "$CCACHE_DIR"
           ccache -M 8G
           mka adbd ${{ inputs.BUILD_TARGET }} -j2 2>&1 | tee ${GITHUB_WORKSPACE}/build.log
 
@@ -167,7 +169,7 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: /home/runner/.ccache
+          path: ${{ github.workspace }}/aera/out/.ccache
           key: ccache-aera-${{ inputs.DEVICE_NAME }}-${{ github.run_id }}
 
       - name: Extract errors
