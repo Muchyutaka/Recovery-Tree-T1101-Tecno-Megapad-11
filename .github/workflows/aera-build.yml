@@ -69,6 +69,22 @@ jobs:
       - name: Cleanup runner
         uses: rokibhasansagar/slimhub_actions@main
 
+      - name: Disable oomd and add swap
+        run: |
+          # Ubuntu 22.04 runners use systemd-oomd, which sends SIGTERM to
+          # soong_build during its high-memory Android.bp analysis phase.
+          sudo systemctl stop systemd-oomd.service || true
+          sudo systemctl mask systemd-oomd.service || true
+          sudo swapoff -a || true
+          sudo rm -f /swapfile
+          sudo fallocate -l 32G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          sudo sysctl -w vm.overcommit_memory=1 || true
+          free -h
+          df -h /
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -109,27 +125,43 @@ jobs:
 
       - name: Quick check (device tree modules)
         if: ${{ inputs.PREBUILD_MODULES != '' }}
+        shell: taskset -c 0,1 nice -n 10 /usr/bin/bash --noprofile --norc -e -o pipefail {0}
         run: |
-          set -eo pipefail
           cd ${GITHUB_WORKSPACE}/aera
-          source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
+          source build/envsetup.sh
+          # AERA A16 manifest uses product-release-variant lunch combos.
+          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng \
+            || lunch aera_${{ inputs.DEVICE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+          # Keep cores free for the runner heartbeat; avoids the runner going offline in soong analysis.
+          export SOONG_JOBS=2
+          export GOMAXPROCS=2
+          export GOGC=25
+          export GOMEMLIMIT=10GiB
           ccache -M 8G
-          lunch ${{ inputs.MAKEFILE_NAME }}-eng || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-          mka ${{ inputs.PREBUILD_MODULES }} -j$(nproc --all) 2>&1 | tee ${GITHUB_WORKSPACE}/prebuild.log
+          mka ${{ inputs.PREBUILD_MODULES }} -j2 2>&1 | tee ${GITHUB_WORKSPACE}/prebuild.log
 
       - name: Build recovery image
         timeout-minutes: 330
+        shell: taskset -c 0,1 nice -n 10 /usr/bin/bash --noprofile --norc -e -o pipefail {0}
         run: |
-          set -eo pipefail
           cd ${GITHUB_WORKSPACE}/aera
-          source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
+          source build/envsetup.sh
+          lunch twrp_${{ inputs.DEVICE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-ap4a-eng \
+            || lunch aera_${{ inputs.DEVICE_NAME }}-bp2a-eng \
+            || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
+          export SOONG_JOBS=2
+          export GOMAXPROCS=2
+          export GOGC=25
+          export GOMEMLIMIT=10GiB
           ccache -M 8G
-          lunch ${{ inputs.MAKEFILE_NAME }}-eng || lunch twrp_${{ inputs.DEVICE_NAME }}-eng
-          mka adbd ${{ inputs.BUILD_TARGET }} -j$(nproc --all) 2>&1 | tee ${GITHUB_WORKSPACE}/build.log
+          mka adbd ${{ inputs.BUILD_TARGET }} -j2 2>&1 | tee ${GITHUB_WORKSPACE}/build.log
 
       - name: Save ccache
         if: always()
