@@ -33,7 +33,7 @@ on:
       PREBUILD_MODULES:
         description: 'Modules to build first as a quick check (space separated, empty to skip)'
         required: false
-        default: 'android.hardware.boot@1.0-impl-1.2-mtkimpl'
+        default: 'android.hardware.boot@1.2-mtkimpl'
       BUILD_TARGET:
         description: 'Build target (vendorboot for T1101 vendor_boot recovery)'
         required: true
@@ -145,7 +145,7 @@ jobs:
           mka ${{ inputs.PREBUILD_MODULES }} -j2 2>&1 | tee ${GITHUB_WORKSPACE}/prebuild.log
 
       - name: Build recovery image
-        timeout-minutes: 330
+        timeout-minutes: 270
         shell: taskset -c 0,1 nice -n 10 /usr/bin/bash --noprofile --norc -e -o pipefail {0}
         run: |
           cd ${GITHUB_WORKSPACE}/aera
